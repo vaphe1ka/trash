@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+model.h5
+history.png
+model_summary.txt
+results.json
