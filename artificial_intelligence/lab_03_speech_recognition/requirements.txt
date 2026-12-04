@@ -1,0 +1,2 @@
+-r ../lab_01_speech_preprocessing/requirements.txt
+-r ../lab_02_speech_training/requirements.txt
