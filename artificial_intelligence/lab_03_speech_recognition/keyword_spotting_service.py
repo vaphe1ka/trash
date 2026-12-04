@@ -66,7 +66,8 @@ def evaluate(service, test_path):
         raise FileNotFoundError("Для проверки независимости нужен data.json работы №1")
     with DATA_PATH.open(encoding="utf-8") as fp:
         data = json.load(fp)
-    used_names = {Path(p.replace(chr(92), "/")).name for p in data["files"]}
+    used_names = {(Path(p.replace(chr(92), "/")).parent.name,
+                   Path(p.replace(chr(92), "/")).name) for p in data["files"]}
     files = sorted(p for p in test_path.rglob("*")
                    if p.is_file() and p.suffix.lower() == ".wav")
     if not files:
@@ -79,7 +80,7 @@ def evaluate(service, test_path):
             expected = path.stem.split("_", 1)[0].lower()
         if expected not in service._mapping:
             raise ValueError(f"Неизвестный класс файла: {path}")
-        if path.name in used_names:
+        if (expected, path.name) in used_names:
             raise ValueError(f"Файл {path.name} найден в data.json. "
                              "Подготовьте независимый набор и переобучите модель.")
         try:
