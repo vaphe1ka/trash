@@ -67,15 +67,16 @@ class LitecartMultipleElementsTest {
         URI base = URI.create(ADMIN);
         assertTrue("http".equals(base.getScheme()) || "https".equals(base.getScheme()));
         assertTrue("localhost".equalsIgnoreCase(base.getHost()) || "127.0.0.1".equals(base.getHost()),
-                "Use only a local training installation");
-        assertNull(base.getUserInfo(), "Do not put credentials in the URL");
+                "Используйте только локальную учебную установку Litecart");
+        assertNull(base.getUserInfo(), "Не указывайте логин и пароль в URL");
         String username = System.getenv().getOrDefault("LITECART_ADMIN_USER", "admin");
         String password = System.getenv("LITECART_ADMIN_PASSWORD");
-        assertNotNull(password, "Set LITECART_ADMIN_PASSWORD or run run_lab07.cmd");
-        assertFalse(password.isBlank(), "Enter your local administrator password");
+        assertNotNull(password, "Укажите LITECART_ADMIN_PASSWORD или запустите run_lab07.cmd");
+        assertFalse(password.isBlank(), "Введите пароль администратора Litecart");
 
         FirefoxOptions options = new FirefoxOptions();
         options.setCapability("webSocketUrl", true);
+        options.setPageLoadStrategy(PageLoadStrategy.EAGER);
         if (Boolean.getBoolean("headless")) options.addArguments("-headless");
         driver = new FirefoxDriver(options);
         driver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(60));
@@ -89,7 +90,7 @@ class LitecartMultipleElementsTest {
             if (!event.isBlocked()) return;
             String requestId = event.getRequest().getRequestId();
             URI url = URI.create(event.getRequest().getUrl());
-            if (sameOrigin(base, url) && url.getPath().startsWith(base.getPath())
+            if (sameOrigin(base, url) && LocalAdminLinks.isAdminPath(base, url)
                     && answered.add(requestId)) {
                 network.continueWithAuth(requestId, new UsernameAndPassword(username, password));
             } else {
@@ -111,7 +112,7 @@ class LitecartMultipleElementsTest {
 
     @Test
     @Order(1)
-    @DisplayName("1. Users: all and active users; select all / clear all")
+    @DisplayName("1. Пользователи: подсчёт всех и активных, выделение и снятие выделения")
     void usersCountAndSelectAll() {
         final Set<String> ids = new LinkedHashSet<>();
         final int[] active = {0};
@@ -121,37 +122,38 @@ class LitecartMultipleElementsTest {
             WebElement table = driver.findElement(USER_TABLE);
             int footer = footerCount(table);
             if (expectedTotal[0] == -1) expectedTotal[0] = footer;
-            assertEquals(expectedTotal[0], footer, "Users total changed during pagination");
+            assertEquals(expectedTotal[0], footer, "Количество пользователей изменилось при переходе между страницами");
 
             List<WebElement> rows = table.findElements(ROWS);
             for (WebElement row : rows) {
                 WebElement checkbox = row.findElement(By.cssSelector("input[type='checkbox']"));
                 String id = checkbox.getDomProperty("value");
-                assertTrue(ids.add(id), "Duplicate user across pages: " + id);
+                assertTrue(ids.add(id), "Пользователь повторяется на нескольких страницах: " + id);
                 // Litecart marks disabled accounts with class semi-transparent.
                 if (!row.getDomAttribute("class").contains("semi-transparent")) active[0]++;
             }
 
             List<WebElement> boxes = table.findElements(ROW_CHECKBOXES);
-            assertEquals(rows.size(), boxes.size(), "One checkbox per user expected");
+            assertEquals(rows.size(), boxes.size(), "У каждой записи должен быть один чекбокс");
             verifyMaster(table, boxes);
-            System.out.printf("Users page %d: %d rows; select/clear all OK%n", page, rows.size());
+            System.out.printf("Пользователи, страница %d: %d записей; выделение и снятие выделения работают%n", page, rows.size());
         });
 
-        assertEquals(expectedTotal[0], ids.size(), "User list count differs from footer");
+        assertEquals(expectedTotal[0], ids.size(), "Количество пользователей не совпадает с итогом таблицы");
         assertTrue(active[0] <= ids.size());
-        assertTrue(active[0] >= 1, "At least the administrator must be enabled");
-        System.out.printf("Users: total=%d, active=%d, inactive=%d%n",
+        assertTrue(active[0] >= 1, "Администратор должен быть активен");
+        System.out.printf("Пользователи: всего=%d, активных=%d, неактивных=%d%n",
                 ids.size(), active[0], ids.size() - active[0]);
     }
 
     @Test
     @Order(2)
-    @DisplayName("2. Search Translations: count checkboxes on every page and check master toggle")
+    @DisplayName("2. Переводы: подсчёт чекбоксов на всех страницах и проверка общего переключателя")
     void translationsCountAndSelectAll() {
         final Set<String> ids = new LinkedHashSet<>();
         final int[] rowBoxes = {0};
         final int[] filterBoxes = {0};
+        final int[] allBoxes = {0};
         final List<Integer> missingMaster = new ArrayList<>();
         final List<String> failedMaster = new ArrayList<>();
         final int[] pages = {0};
@@ -161,10 +163,10 @@ class LitecartMultipleElementsTest {
             WebElement table = driver.findElement(TRANSLATION_TABLE);
             List<WebElement> boxes = table.findElements(ROW_CHECKBOXES);
             assertEquals(table.findElements(ROWS).size(), boxes.size(),
-                    "Expected one HTML enabled checkbox per translation");
+                    "Ожидается один чекбокс HTML enabled на перевод");
             for (WebElement box : boxes) {
                 String name = box.getDomAttribute("name");
-                assertTrue(ids.add(name), "Repeated translation checkbox: " + name);
+                assertTrue(ids.add(name), "Повторяющийся чекбокс перевода: " + name);
             }
             rowBoxes[0] += boxes.size();
 
@@ -173,7 +175,8 @@ class LitecartMultipleElementsTest {
                     By.cssSelector("form[name='search_form'] input[type='checkbox']")).size();
             filterBoxes[0] += filters;
             int all = driver.findElements(By.cssSelector("#content input[type='checkbox']")).size();
-            System.out.printf("Translations page %d: records=%d, filters=%d, all checkboxes=%d%n",
+            allBoxes[0] += all;
+            System.out.printf("Переводы, страница %d: записей=%d, чекбоксов фильтра=%d, всего чекбоксов=%d%n",
                     page, boxes.size(), filters, all);
 
             if (table.findElements(MASTER).isEmpty()) {
@@ -192,27 +195,27 @@ class LitecartMultipleElementsTest {
                 try {
                     verifyMaster(table, boxes);
                 } catch (AssertionError | WebDriverException e) {
-                    failedMaster.add("page " + page + ": " + e.getMessage());
+                    failedMaster.add("страница " + page + ": " + e.getMessage());
                 }
             }
         });
 
         assertTrue(pages[0] > 0);
-        assertTrue(rowBoxes[0] > 0, "No translation records found");
-        assertEquals(ids.size(), rowBoxes[0], "Translations counted twice");
-        System.out.printf("Translations: pages=%d, record checkboxes=%d, repeated filter checkboxes=%d%n",
-                pages[0], rowBoxes[0], filterBoxes[0]);
-        System.out.println("Pages without select-all control: " + missingMaster);
+        assertTrue(rowBoxes[0] > 0, "Записи переводов не найдены");
+        assertEquals(ids.size(), rowBoxes[0], "Некоторые переводы подсчитаны дважды");
+        System.out.printf("Переводы: страниц=%d, чекбоксов записей=%d, повторяющихся чекбоксов фильтра=%d, всего чекбоксов=%d%n",
+                pages[0], rowBoxes[0], filterBoxes[0], allBoxes[0]);
+        System.out.println("Страницы без общего переключателя: " + missingMaster);
         // Do not simulate a missing UI control with JavaScript or report a false pass.
         assertTrue(missingMaster.isEmpty() && failedMaster.isEmpty(),
-                "Select-all requirement not met. Missing on pages " + missingMaster
-                        + "; failed toggles: " + failedMaster
-                        + ". The original Litecart 1.3.6 Search Translations page has no master toggle.");
+                "Требование общего выделения не выполнено. Переключатель отсутствует на страницах " + missingMaster
+                        + "; ошибки переключения: " + failedMaster
+                        + ". В исходной версии Litecart 1.3.6 в разделе Search Translations нет общего переключателя.");
     }
 
     @Test
     @Order(3)
-    @DisplayName("3. Countries: add all Swedish counties and verify saved zones")
+    @DisplayName("3. Страны: добавление всех областей Швеции и проверка сохранения")
     void addAllCountryZones() {
         driver.get(COUNTRIES);
         wait.until(ExpectedConditions.visibilityOfElementLocated(COUNTRY_TABLE));
@@ -223,11 +226,11 @@ class LitecartMultipleElementsTest {
         goLocal(editUrl);
         wait.until(ExpectedConditions.visibilityOfElementLocated(ZONE_TABLE));
         Map<String, String> before = zones();
-        assertEquals(listedBefore, before.size(), "Country list and editor disagree");
+        assertEquals(listedBefore, before.size(), "Число областей в списке и редакторе различается");
         // Preserve existing data; do not overwrite or delete unexpected zones.
         for (Map.Entry<String, String> entry : before.entrySet()) {
             assertEquals(SWEDISH_COUNTIES.get(entry.getKey()), entry.getValue(),
-                    "Unexpected existing Swedish zone; inspect manually: " + entry.getKey());
+                    "Найдена существующая область с неожиданными данными; проверьте вручную: " + entry.getKey());
         }
 
         int added = 0;
@@ -239,7 +242,7 @@ class LitecartMultipleElementsTest {
             added++;
             int expected = before.size() + added;
             wait.until(d -> d.findElements(ZONE_ROWS).size() == expected);
-            assertEquals(entry.getValue(), zones().get(entry.getKey()), "New zone was not added");
+            assertEquals(entry.getValue(), zones().get(entry.getKey()), "Новая область не добавлена");
         }
         assertEquals(before.size() + added, zones().size());
         assertEquals(SWEDISH_COUNTIES, zones());
@@ -248,23 +251,23 @@ class LitecartMultipleElementsTest {
             click(By.name("save"));
             wait.until(ExpectedConditions.visibilityOfElementLocated(COUNTRY_TABLE));
         } else {
-            System.out.println("Swedish counties are already present; no duplicate records added.");
+            System.out.println("Все области Швеции уже есть; дубликаты не добавлены.");
             driver.get(COUNTRIES);
             wait.until(ExpectedConditions.visibilityOfElementLocated(COUNTRY_TABLE));
         }
 
         int listedAfter = Integer.parseInt(swedenRow().findElement(By.cssSelector("td:nth-child(6)")).getText().trim());
-        assertEquals(before.size() + added, listedAfter, "Number of stored zones differs from added count");
-        assertEquals(21, listedAfter, "Expected all 21 counties");
+        assertEquals(before.size() + added, listedAfter, "Количество сохранённых областей не соответствует числу добавленных");
+        assertEquals(21, listedAfter, "Ожидается 21 область");
         goLocal(editUrl);
         wait.until(ExpectedConditions.visibilityOfElementLocated(ZONE_TABLE));
-        assertEquals(SWEDISH_COUNTIES, zones(), "Zones were not persisted");
-        System.out.printf("Sweden: before=%d, added=%d, saved=%d%n", before.size(), added, listedAfter);
+        assertEquals(SWEDISH_COUNTIES, zones(), "Области не сохранились");
+        System.out.printf("Швеция: было областей=%d, добавлено=%d, сохранено=%d%n", before.size(), added, listedAfter);
     }
 
     @Test
     @Order(4)
-    @DisplayName("4. Pages: fill Head Title and Meta Description for every page")
+    @DisplayName("4. Страницы: заполнение заголовка Head Title и описания Meta Description")
     void fillAllPageMetadata() {
         Map<String, String> pages = new LinkedHashMap<>();
         final int[] footer = {-1};
@@ -272,21 +275,21 @@ class LitecartMultipleElementsTest {
             WebElement table = driver.findElement(PAGE_TABLE);
             int total = footerCount(table);
             if (footer[0] == -1) footer[0] = total;
-            assertEquals(footer[0], total, "Pages total changed");
+            assertEquals(footer[0], total, "Количество страниц изменилось");
             for (WebElement row : table.findElements(ROWS)) {
                 WebElement link = row.findElement(By.cssSelector("td:nth-child(4) a"));
-                assertNull(pages.put(link.getDomProperty("href"), link.getText()), "Duplicate page link");
+                assertNull(pages.put(link.getDomProperty("href"), link.getText()), "Повторяющаяся ссылка на страницу");
             }
         });
-        assertFalse(pages.isEmpty(), "No information pages found");
-        assertEquals(footer[0], pages.size(), "Not all pages collected");
+        assertFalse(pages.isEmpty(), "Информационные страницы не найдены");
+        assertEquals(footer[0], pages.size(), "Собраны не все страницы");
 
         int updated = 0;
         for (Map.Entry<String, String> page : pages.entrySet()) {
             goLocal(page.getKey());
             wait.until(ExpectedConditions.visibilityOfElementLocated(META_FIELDS));
             List<WebElement> fields = driver.findElements(META_FIELDS);
-            assertFalse(fields.isEmpty(), "Metadata fields absent");
+            assertFalse(fields.isEmpty(), "Поля метаданных отсутствуют");
             Map<String, String> expected = new LinkedHashMap<>();
             Set<String> headLanguages = new HashSet<>();
             Set<String> descriptionLanguages = new HashSet<>();
@@ -298,7 +301,7 @@ class LitecartMultipleElementsTest {
                 (titleField ? headLanguages : descriptionLanguages).add(language);
                 String title = driver.findElement(By.name("title[" + language + "]")).getDomProperty("value");
                 if (title.isBlank()) title = page.getValue();
-                assertFalse(title.isBlank(), "Page title is empty");
+                assertFalse(title.isBlank(), "Название страницы пустое");
                 String value = field.getDomProperty("value");
                 // Fill blank fields for each configured language. Preserve existing metadata.
                 if (value.isBlank()) {
@@ -311,7 +314,7 @@ class LitecartMultipleElementsTest {
                 expected.put(name, value);
             }
             assertFalse(headLanguages.isEmpty());
-            assertEquals(headLanguages, descriptionLanguages, "Metadata fields missing for a language");
+            assertEquals(headLanguages, descriptionLanguages, "Для одного из языков отсутствуют поля метаданных");
             if (changed) {
                 click(By.name("save"));
                 wait.until(ExpectedConditions.visibilityOfElementLocated(PAGE_TABLE));
@@ -323,12 +326,12 @@ class LitecartMultipleElementsTest {
             assertEquals(expected.size(), driver.findElements(META_FIELDS).size());
             for (Map.Entry<String, String> field : expected.entrySet()) {
                 String persisted = driver.findElement(By.name(field.getKey())).getDomProperty("value");
-                assertFalse(persisted.isBlank(), "Empty metadata: " + field.getKey());
-                assertEquals(field.getValue(), persisted, "Metadata was not saved: " + page.getValue());
+                assertFalse(persisted.isBlank(), "Пустое поле метаданных: " + field.getKey());
+                assertEquals(field.getValue(), persisted, "Метаданные не сохранились: " + page.getValue());
             }
-            System.out.printf("Page '%s': %d metadata fields verified%n", page.getValue(), expected.size());
+            System.out.printf("Страница «%s»: проверено полей метаданных — %d%n", page.getValue(), expected.size());
         }
-        System.out.printf("Pages verified=%d, updated=%d%n", pages.size(), updated);
+        System.out.printf("Страниц проверено=%d, обновлено=%d%n", pages.size(), updated);
     }
 
     private WebElement swedenRow() {
@@ -337,7 +340,7 @@ class LitecartMultipleElementsTest {
         for (WebElement row : rows) {
             if ("SE".equals(row.findElement(By.cssSelector("td:nth-child(4)")).getText().trim())) matches.add(row);
         }
-        assertEquals(1, matches.size(), "Expected exactly one Sweden entry");
+        assertEquals(1, matches.size(), "Ожидается одна запись о Швеции");
         return matches.get(0);
     }
 
@@ -347,14 +350,14 @@ class LitecartMultipleElementsTest {
         for (WebElement row : rows) {
             String code = row.findElement(By.cssSelector("input[name$='[code]']")).getDomProperty("value");
             String name = row.findElement(By.cssSelector("input[name$='[name]']")).getDomProperty("value");
-            assertNull(values.put(code, name), "Duplicate zone code: " + code);
+            assertNull(values.put(code, name), "Повторяющийся код области: " + code);
         }
         return values;
     }
 
     private void verifyMaster(WebElement table, List<WebElement> boxes) {
         List<WebElement> masters = table.findElements(MASTER);
-        assertEquals(1, masters.size(), "Expected a single select-all control");
+        assertEquals(1, masters.size(), "Ожидается один общий переключатель выделения");
         WebElement master = masters.get(0);
         List<Boolean> initial = boxes.stream().map(WebElement::isSelected).toList();
         try {
@@ -379,7 +382,7 @@ class LitecartMultipleElementsTest {
         int page = 1;
         while (true) {
             wait.until(ExpectedConditions.visibilityOfElementLocated(table));
-            assertTrue(visited.add(driver.getCurrentUrl()), "Pagination loop");
+            assertTrue(visited.add(driver.getCurrentUrl()), "Обнаружен цикл переходов между страницами");
             action.accept(page++);
             List<WebElement> next = driver.findElements(NEXT);
             if (next.isEmpty()) return;
@@ -390,7 +393,7 @@ class LitecartMultipleElementsTest {
     private int footerCount(WebElement table) {
         String text = table.findElement(By.cssSelector("tr.footer")).getText();
         Matcher matcher = Pattern.compile("([0-9]+)\\s*$").matcher(text);
-        assertTrue(matcher.find(), "Cannot read total: " + text);
+        assertTrue(matcher.find(), "Не удалось прочитать итоговое количество: " + text);
         return Integer.parseInt(matcher.group(1));
     }
 
@@ -400,11 +403,8 @@ class LitecartMultipleElementsTest {
     }
 
     private void goLocal(String url) {
-        URI target = URI.create(url);
-        URI base = URI.create(ADMIN);
-        assertTrue(sameOrigin(base, target) && target.getPath().startsWith(base.getPath()),
-                "Refusing to navigate outside the local admin panel");
-        driver.get(url);
+        URI target = LocalAdminLinks.resolve(URI.create(ADMIN), url);
+        driver.get(target.toString());
     }
 
     private void enter(By by, String value) {
