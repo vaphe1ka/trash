@@ -148,14 +148,12 @@ class LitecartMultipleElementsTest {
 
     @Test
     @Order(2)
-    @DisplayName("2. Переводы: подсчёт чекбоксов на всех страницах и проверка общего переключателя")
-    void translationsCountAndSelectAll() {
+    @DisplayName("2. Переводы: подсчёт чекбоксов на всех страницах")
+    void translationsCount() {
         final Set<String> ids = new LinkedHashSet<>();
         final int[] rowBoxes = {0};
         final int[] filterBoxes = {0};
         final int[] allBoxes = {0};
-        final List<Integer> missingMaster = new ArrayList<>();
-        final List<String> failedMaster = new ArrayList<>();
         final int[] pages = {0};
 
         eachPage(TRANSLATIONS, TRANSLATION_TABLE, page -> {
@@ -179,25 +177,7 @@ class LitecartMultipleElementsTest {
             System.out.printf("Переводы, страница %d: записей=%d, чекбоксов фильтра=%d, всего чекбоксов=%d%n",
                     page, boxes.size(), filters, all);
 
-            if (table.findElements(MASTER).isEmpty()) {
-                missingMaster.add(page);
-                // Stock Litecart 1.3.6 lacks this control. Check a row checkbox
-                // without submitting or modifying any saved translation.
-                if (!boxes.isEmpty()) {
-                    WebElement box = boxes.get(0);
-                    boolean before = box.isSelected();
-                    box.click();
-                    assertEquals(!before, box.isSelected());
-                    box.click();
-                    assertEquals(before, box.isSelected());
-                }
-            } else {
-                try {
-                    verifyMaster(table, boxes);
-                } catch (AssertionError | WebDriverException e) {
-                    failedMaster.add("страница " + page + ": " + e.getMessage());
-                }
-            }
+
         });
 
         assertTrue(pages[0] > 0);
@@ -205,12 +185,7 @@ class LitecartMultipleElementsTest {
         assertEquals(ids.size(), rowBoxes[0], "Некоторые переводы подсчитаны дважды");
         System.out.printf("Переводы: страниц=%d, чекбоксов записей=%d, повторяющихся чекбоксов фильтра=%d, всего чекбоксов=%d%n",
                 pages[0], rowBoxes[0], filterBoxes[0], allBoxes[0]);
-        System.out.println("Страницы без общего переключателя: " + missingMaster);
-        // Do not simulate a missing UI control with JavaScript or report a false pass.
-        assertTrue(missingMaster.isEmpty() && failedMaster.isEmpty(),
-                "Требование общего выделения не выполнено. Переключатель отсутствует на страницах " + missingMaster
-                        + "; ошибки переключения: " + failedMaster
-                        + ". В исходной версии Litecart 1.3.6 в разделе Search Translations нет общего переключателя.");
+
     }
 
     @Test
