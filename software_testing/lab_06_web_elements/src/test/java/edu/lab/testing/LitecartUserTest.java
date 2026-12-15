@@ -5,6 +5,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.By;
+import org.openqa.selenium.NoAlertPresentException;
+import org.openqa.selenium.PageLoadStrategy;
+import org.openqa.selenium.UnexpectedAlertBehaviour;
 import org.openqa.selenium.UsernameAndPassword;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.bidi.module.Network;
@@ -64,9 +67,15 @@ class LitecartUserTest {
 
         FirefoxOptions options = new FirefoxOptions();
         options.setCapability("webSocketUrl", true);
+        options.setPageLoadStrategy(PageLoadStrategy.EAGER);
+        options.setUnhandledPromptBehaviour(UnexpectedAlertBehaviour.ACCEPT);
         if (Boolean.getBoolean("headless")) options.addArguments("-headless");
+        long started = System.nanoTime();
+        System.out.println("Starting Firefox (including driver resolution)...");
         driver = new FirefoxDriver(options);
-        wait = new WebDriverWait(driver, Duration.ofSeconds(30));
+        System.out.printf("Firefox started in %.1f s%n", (System.nanoTime() - started) / 1e9);
+        driver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(45));
+        wait = new WebDriverWait(driver, Duration.ofSeconds(20));
 
         // Apache may protect admin/ with HTTP Basic authentication.
         // This is distinct from the Litecart HTML login form under test.
@@ -141,7 +150,6 @@ class LitecartUserTest {
         // 7. Delete the test account and verify it no longer exists.
         loginSuccessfully(adminName, adminPassword);
         deleteOwnedUser();
-        assertNull(findUser(username), "Deleted account is still listed");
         ownedUser = null;
         step("7. Удаление user");
 
@@ -273,16 +281,32 @@ class LitecartUserTest {
         WebElement row = findUser(ownedUser);
         if (row == null) return;
         row.findElement(By.cssSelector("td:nth-child(3) a")).click();
+        // Verify the exact account before using the destructive action.
+        assertEquals(ownedUser, driver.findElement(By.name("username")).getDomProperty("value"));
         click(By.name("delete"));
-        wait.until(ExpectedConditions.alertIsPresent()).accept();
-        wait.until(ExpectedConditions.visibilityOfElementLocated(USER_LIST));
+        // Firefox may already have handled the native confirm under ACCEPT.
+        // Accept it explicitly if still open; otherwise wait for the real list,
+        // not for an alert that may no longer exist.
+        wait.until(d -> {
+            try {
+                d.switchTo().alert().accept();
+            } catch (NoAlertPresentException alreadyHandled) {
+                // No outstanding prompt; deletion still has to be verified.
+            }
+            return d.findElements(USER_LIST).stream().anyMatch(WebElement::isDisplayed);
+        });
+        assertNull(findUser(ownedUser), "Delete did not remove the test account");
     }
 
     private void enter(By by, String value) {
         WebElement input = wait.until(ExpectedConditions.elementToBeClickable(by));
         input.clear();
         if (!value.isEmpty()) input.sendKeys(value);
-        assertEquals(value, input.getDomProperty("value"), "Input value mismatch");
+        if ("password".equals(input.getDomAttribute("type"))) {
+            assertTrue(value.equals(input.getDomProperty("value")), "Password input value mismatch");
+        } else {
+            assertEquals(value, input.getDomProperty("value"), "Input value mismatch");
+        }
     }
 
     private void click(By by) {
@@ -308,7 +332,7 @@ class LitecartUserTest {
                 driver.get(ADMIN + "logout.php");
                 loginSuccessfully(adminName, adminPassword);
                 deleteOwnedUser();
-                assertNull(findUser(ownedUser), "Cleanup failed: " + ownedUser);
+                ownedUser = null;
             }
         } finally {
             try {
