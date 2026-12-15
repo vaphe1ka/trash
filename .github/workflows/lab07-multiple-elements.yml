@@ -17,7 +17,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Compile tests (local Litecart is not available in CI)
+      - name: Compile UI tests and check local URL normalization
         working-directory: software_testing/lab_07_multiple_elements
         shell: pwsh
-        run: .\mvnw.cmd -B -DskipTests test
+        run: .\mvnw.cmd -B -Dtest=LocalAdminLinksCheck test
