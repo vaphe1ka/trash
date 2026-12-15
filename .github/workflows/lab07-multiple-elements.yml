@@ -1,0 +1,23 @@
+name: Lab 07 - Compile Selenium multiple-element tests
+on:
+  push:
+    paths:
+      - 'software_testing/lab_07_multiple_elements/**'
+      - '.github/workflows/lab07-multiple-elements.yml'
+  pull_request:
+    paths:
+      - 'software_testing/lab_07_multiple_elements/**'
+      - '.github/workflows/lab07-multiple-elements.yml'
+jobs:
+  compile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile tests (local Litecart is not available in CI)
+        working-directory: software_testing/lab_07_multiple_elements
+        shell: pwsh
+        run: .\mvnw.cmd -B -DskipTests test
